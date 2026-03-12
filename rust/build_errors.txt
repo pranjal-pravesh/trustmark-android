@@ -1,0 +1,21 @@
+   Compiling trustmark v0.2.2 (E:\Projects\Other Projects\Trustmark-android\trustmark\rust)
+error: expected one of `!`, `(`, `)`, `+`, `,`, `::`, or `<`, found `processing`
+   --> src\lib.rs:100:36
+    |
+100 |     ImageProcessing(#[from] image_    processing::Error),
+    |                                   -   ^^^^^^^^^^ expected one of 7 possible tokens
+    |                                   |
+    |                                   help: missing `,`
+
+error: unexpected closing delimiter: `}`
+   --> src\bits.rs:238:1
+    |
+227 |     pub(crate) fn from_f32_slice(data: &[f32]) -> Result<Self, Error> {
+    |                                                                       - this opening brace...
+...
+237 |     }
+    |     - ...matches this closing brace
+238 | }
+    | ^ unexpected closing delimiter
+
+error: could not compile `trustmark` (lib) due to 2 previous errors
