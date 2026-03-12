@@ -30,29 +30,61 @@
 //! [John Collomosse]: https://www.collomosse.com/
 //! [trustmark]: https://pypi.org/project/trustmark/
 //!
-//! ## Example
+//! ## Example (with `ort-runtime` feature)
 //!
-//! ```rust
+//! ```rust,ignore
 //! use trustmark::{Trustmark, Version, Variant};
 //!
-//! # fn main() {
 //! let tm = Trustmark::new("./models", Variant::Q, Version::Bch5).unwrap();
 //! let input = image::open("../images/ghost.png").unwrap();
 //! let output = tm.encode("0010101".to_owned(), input, 0.95);
-//! # }
 //! ```
+//!
+//! ## Example (without `ort-runtime` — for Android)
+//!
+//! ```rust,ignore
+//! use trustmark::processing;
+//! use trustmark::{Variant, Version};
+//!
+//! // 1. Prepare inputs
+//! let encoder_input = processing::prepare_encode(
+//!     &rgba_bytes, width, height,
+//!     "0010101".to_owned(), Variant::Q, Version::Bch5,
+//! ).unwrap();
+//!
+//! // 2. Run ONNX model externally (e.g. Android ONNX Runtime)
+//! // encoder_input.image_tensor → model input "onnx::Concat_0"
+//! // encoder_input.bits_tensor  → model input "onnx::Gemm_1"
+//! // model output "image"       → encoder_output_f32
+//!
+//! // 3. Finalize
+//! let watermarked_rgba = processing::finalize_encode(
+//!     &rgba_bytes, width, height,
+//!     &encoder_output_f32, Variant::Q, 0.95,
+//! ).unwrap();
+//! ```
+
+
+#[cfg(feature = "ort-runtime")]
 use std::path::Path;
 
+#[cfg(feature = "ort-runtime")]
 use image::{DynamicImage, GenericImageView as _};
+#[cfg(feature = "ort-runtime")]
 use ort::{GraphOptimizationLevel, Session};
 
-use self::{bits::Bits, image_processing::ModelImage};
+#[cfg(feature = "ort-runtime")]
+use self::bits::Bits;
+#[cfg(feature = "ort-runtime")]
+use self::image_processing::ModelImage;
 
 mod bits;
 mod image_processing;
 mod model;
+pub mod processing;
 
-/// A loaded Trustmark model.
+/// A loaded Trustmark model (requires `ort-runtime` feature).
+#[cfg(feature = "ort-runtime")]
 pub struct Trustmark {
     encoder: Session,
     decoder: Session,
@@ -64,6 +96,7 @@ pub struct Trustmark {
 pub enum Error {
     #[error("watermark is corrupt or missing")]
     CorruptWatermark,
+    #[cfg(feature = "ort-runtime")]
     #[error("onnx error: {0}")]
     Ort(#[from] ort::Error),
     #[error("image processing error: {0}")]
@@ -86,6 +119,7 @@ impl From<bits::Error> for Error {
 pub use bits::Version;
 pub use model::Variant;
 
+#[cfg(feature = "ort-runtime")]
 impl Trustmark {
     /// Load a Trustmark model.
     pub fn new<P: AsRef<Path>>(
@@ -179,11 +213,13 @@ impl Trustmark {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "ort-runtime")]
     #[test]
     fn loading_models() {
         Trustmark::new("./models", Variant::Q, Version::Bch5).unwrap();
     }
 
+    #[cfg(feature = "ort-runtime")]
     fn roundtrip(path: impl AsRef<Path>) {
         let tm = Trustmark::new("./models", Variant::Q, Version::Bch5).unwrap();
         let input = image::open(path.as_ref()).unwrap();
@@ -195,11 +231,13 @@ mod tests {
         assert_eq!(watermark, decoded);
     }
 
+    #[cfg(feature = "ort-runtime")]
     #[test]
     fn roundtrip_ghost() {
         roundtrip("../images/ghost.png");
     }
 
+    #[cfg(feature = "ort-runtime")]
     #[test]
     fn roundtrip_ufo() {
         roundtrip("../images/ufo_240.jpg");

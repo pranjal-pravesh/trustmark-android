@@ -14,7 +14,6 @@ use image::{
     Rgb32FImage, RgbImage, Rgba32FImage, RgbaImage,
 };
 use ndarray::{s, Array, ArrayD, Axis, ShapeError};
-use ort::TensorValueType;
 
 use crate::Variant;
 
@@ -40,6 +39,7 @@ pub(super) struct ModelImage(pub(super) u32, pub(super) Variant, pub(super) Dyna
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// Something went wrong during inference.
+    #[cfg(feature = "ort-runtime")]
     #[error("onnx error: {0}")]
     Ort(#[from] ort::Error),
 
@@ -60,32 +60,67 @@ pub enum Error {
     Resize(#[from] fast_image_resize::ResizeError),
 }
 
-impl TryFrom<ModelImage> for ort::Value<TensorValueType<f32>> {
+/// Convert a DynamicImage to a tensor of shape [1, 3, size, size] in [-1, 1] range.
+///
+/// This applies center-cropping and resizing as needed by the model variant.
+pub(crate) fn image_to_tensor(
+    size: u32,
+    variant: Variant,
+    img: &DynamicImage,
+) -> Result<ArrayD<f32>, Error> {
+    let (w, h, xpos, ypos) = center_crop_size_and_offset(variant, img);
+
+    let options = ResizeOptions::new()
+        .crop(xpos as f64, ypos as f64, w as f64, h as f64)
+        .resize_alg(ResizeAlg::Interpolation(
+            fast_image_resize::FilterType::Bilinear,
+        ));
+    let modified_img = resize_img(img, size, size, options)?;
+
+    let img_data = modified_img.into_rgb32f().into_vec();
+    let array = Array::from(img_data);
+
+    // The `image` crate normalizes to `[0,1]`. Trustmark wants images normalized to `[-1,1]`.
+    let array = convert_from_0_1_to_neg1_1!(array);
+
+    let mut array = array
+        .to_shape([size as usize, size as usize, 3])?
+        .insert_axis(Axis(3))
+        .reversed_axes();
+    array.swap_axes(2, 3);
+    assert_eq!(array.shape(), &[1, 3, size as usize, size as usize]);
+    Ok(array.into_dyn().to_owned())
+}
+
+/// Convert a tensor of shape [1, 3, H, W] in [-1,1] range back to a DynamicImage.
+pub(crate) fn tensor_to_image(
+    size: u32,
+    variant: Variant,
+    mut array: ArrayD<f32>,
+) -> Result<DynamicImage, Error> {
+    let &[1, 3, height, width] = &array.shape().to_owned()[..] else {
+        return Err(Error::InvalidShape);
+    };
+    array.swap_axes(2, 3);
+    let array = array.reversed_axes().remove_axis(Axis(3));
+    let array = array.to_shape([width * height * 3])?;
+
+    // The `image` crate normalizes to `[0,1]`. Trustmark wants images normalized to `[-1,1]`.
+    let array = convert_from_neg1_1_to_0_1!(array);
+
+    let image = Rgb32FImage::from_vec(width as u32, height as u32, array.to_vec())
+        .ok_or(Error::Image)?;
+
+    Ok(image.into())
+}
+
+#[cfg(feature = "ort-runtime")]
+impl TryFrom<ModelImage> for ort::Value<ort::TensorValueType<f32>> {
     type Error = Error;
 
     fn try_from(ModelImage(size, variant, img): ModelImage) -> Result<Self, Self::Error> {
-        let (w, h, xpos, ypos) = center_crop_size_and_offset(variant, &img);
-
-        let options = ResizeOptions::new()
-            .crop(xpos as f64, ypos as f64, w as f64, h as f64)
-            .resize_alg(ResizeAlg::Interpolation(
-                fast_image_resize::FilterType::Bilinear,
-            ));
-        let modified_img = resize_img(&img, size, size, options)?;
-
-        let img = modified_img.into_rgb32f().into_vec();
-        let array = Array::from(img);
-
-        // The `image` crate normalizes to `[0,1]`. Trustmark wants images normalized to `[-1,1]`.
-        let array = convert_from_0_1_to_neg1_1!(array);
-
-        let mut array = array
-            .to_shape([size as usize, size as usize, 3])?
-            .insert_axis(Axis(3))
-            .reversed_axes();
-        array.swap_axes(2, 3);
-        assert_eq!(array.shape(), &[1, 3, size as usize, size as usize]);
-        Ok(ort::Value::from_array(&array)?)
+        let array = image_to_tensor(size, variant, &img)?;
+        Ok(ort::Value::from_array(array.view())?)
     }
 }
 
@@ -93,22 +128,10 @@ impl TryFrom<(u32, Variant, ArrayD<f32>)> for ModelImage {
     type Error = Error;
 
     fn try_from(
-        (size, variant, mut array): (u32, Variant, ArrayD<f32>),
+        (size, variant, array): (u32, Variant, ArrayD<f32>),
     ) -> Result<Self, Self::Error> {
-        let &[1, 3, height, width] = &array.shape().to_owned()[..] else {
-            return Err(Error::InvalidShape);
-        };
-        array.swap_axes(2, 3);
-        let array = array.reversed_axes().remove_axis(Axis(3));
-        let array = array.to_shape([width * height * 3])?;
-
-        // The `image` crate normalizes to `[0,1]`. Trustmark wants images normalized to `[-1,1]`.
-        let array = convert_from_neg1_1_to_0_1!(array);
-
-        let image = Rgb32FImage::from_vec(width as u32, height as u32, array.to_vec())
-            .ok_or(Error::Image)?;
-
-        Ok(Self(size, variant, image.into()))
+        let img = tensor_to_image(size, variant, array)?;
+        Ok(Self(size, variant, img))
     }
 }
 

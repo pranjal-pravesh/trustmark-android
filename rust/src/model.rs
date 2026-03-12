@@ -19,7 +19,7 @@ pub enum Variant {
 }
 
 impl Variant {
-    pub(super) fn encoder_filename(&self) -> String {
+    pub(crate) fn encoder_filename(&self) -> String {
         let suffix = match self {
             Variant::B => "B",
             Variant::C => "C",
@@ -30,7 +30,7 @@ impl Variant {
         format!("encoder_{suffix}.onnx")
     }
 
-    pub(super) fn decoder_filename(&self) -> String {
+    pub(crate) fn decoder_filename(&self) -> String {
         let suffix = match self {
             Variant::B => "B",
             Variant::C => "C",
@@ -41,7 +41,7 @@ impl Variant {
         format!("decoder_{suffix}.onnx")
     }
 
-    pub(super) fn strength_multiplier(&self) -> f32 {
+    pub(crate) fn strength_multiplier(&self) -> f32 {
         match self {
             Variant::P => 1.25,
             _ => 1.,

@@ -25,12 +25,16 @@ harness = false
 name = "encode"
 harness = false
 
+[features]
+default = ["ort-runtime"]
+ort-runtime = ["dep:ort", "dep:ort-sys"]
+
 [dependencies]
 image = "0.25.6"
 fast_image_resize = { version = "5.1.4", features = ["image", "rayon"] }
 ndarray = "0.16"
-ort = "=2.0.0-rc.8"
-ort-sys = { version = "=2.0.0-rc.8", default-features = false }
+ort = { version = "=2.0.0-rc.8", optional = true }
+ort-sys = { version = "=2.0.0-rc.8", default-features = false, optional = true }
 thiserror = "1"
 
 [dev-dependencies]

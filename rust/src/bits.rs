@@ -7,20 +7,21 @@
 
 use std::{fmt::Display, str::FromStr};
 
+#[cfg(feature = "ort-runtime")]
 use ndarray::{Array1, ArrayD, Axis};
-use ort::{TensorValueType, Value};
 
 const VERSION_BITS: u16 = 4;
 
 mod bch;
 
 #[derive(Debug)]
-pub(super) struct Bits(String);
+pub(crate) struct Bits(String);
 
 /// Error type for the `bits` module.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// Something went wrong while doing inference.
+    #[cfg(feature = "ort-runtime")]
     #[error("onnx error: {0}")]
     Ort(#[from] ort::Error),
 
@@ -57,7 +58,7 @@ pub enum Error {
 
 impl Bits {
     /// Constructs a `Bits`, adding in the additional error correction and schema bits.
-    pub(super) fn apply_error_correction_and_schema(
+    pub(crate) fn apply_error_correction_and_schema(
         mut input: String,
         version: Version,
     ) -> Result<Self, Error> {
@@ -107,7 +108,7 @@ impl Bits {
     }
 
     /// Get the data out of a `Bits` by removing the error correction bits.
-    pub(super) fn get_data(self) -> String {
+    pub(crate) fn get_data(self) -> String {
         let version = self.get_version();
         let Self(mut s) = self;
         s.truncate(version.data_bits().into());
@@ -115,7 +116,7 @@ impl Bits {
     }
 
     /// Get the version from the bits.
-    pub(super) fn get_version(&self) -> Version {
+    pub(crate) fn get_version(&self) -> Version {
         match &self.0[98..100] {
             "00" => Version::BchSuper,
             "01" => Version::Bch5,
@@ -210,24 +211,43 @@ impl Bits {
 
         Ok(Bits(format!("{data}{ecc}{}", version.bitstring())))
     }
-}
 
-impl From<Bits> for ort::Value<TensorValueType<f32>> {
-    fn from(Bits(s): Bits) -> Self {
-        let floats: Vec<f32> = s
+    /// Convert Bits to a flat Vec<f32> of shape [1, 100] (row-major).
+    pub(crate) fn to_f32_vec(&self) -> Vec<f32> {
+        self.0
             .chars()
             .map(|c| match c {
                 '0' => 0.0,
                 '1' => 1.0,
                 _ => unreachable!(),
             })
-            .collect();
+            .collect()
+    }
 
-        let array = Array1::from(floats);
-        Value::from_array(array.insert_axis(Axis(0))).unwrap()
+    /// Construct Bits from a flat f32 slice (100 values, thresholded at 0).
+    pub(crate) fn from_f32_slice(data: &[f32]) -> Result<Self, Error> {
+        if data.len() != 100 {
+            return Err(Error::InvalidDim);
+        }
+        let mut s = String::new();
+        for bit in data.iter() {
+            let c = if *bit < 0. { '0' } else { '1' };
+            s.push(c);
+        }
+        Bits::new(s)
     }
 }
 
+#[cfg(feature = "ort-runtime")]
+impl From<Bits> for ort::Value<ort::TensorValueType<f32>> {
+    fn from(bits: Bits) -> Self {
+        let floats = bits.to_f32_vec();
+        let array = Array1::from(floats);
+        ort::Value::from_array(array.insert_axis(Axis(0))).unwrap()
+    }
+}
+
+#[cfg(feature = "ort-runtime")]
 impl TryFrom<ArrayD<f32>> for Bits {
     type Error = Error;
 
@@ -236,13 +256,7 @@ impl TryFrom<ArrayD<f32>> for Bits {
             return Err(Error::InvalidDim);
         }
         let array = array.remove_axis(Axis(0));
-        let mut s = String::new();
-        for bit in array.iter() {
-            let c = if *bit < 0. { '0' } else { '1' };
-            s.push(c);
-        }
-
-        Bits::new(s)
+        Bits::from_f32_slice(array.as_slice().ok_or(Error::InvalidDim)?)
     }
 }
 
@@ -414,6 +428,7 @@ mod tests {
         assert!(matches!(err, Error::CorruptWatermark));
     }
 
+    #[cfg(feature = "ort-runtime")]
     #[test]
     fn invalid_dim() {
         let ar = ArrayD::<f32>::zeros(ndarray::IxDyn(&[3]));
