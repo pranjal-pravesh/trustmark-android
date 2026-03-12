@@ -82,6 +82,7 @@ mod bits;
 mod image_processing;
 mod model;
 pub mod processing;
+mod jni_bridge;
 
 /// A loaded Trustmark model (requires `ort-runtime` feature).
 #[cfg(feature = "ort-runtime")]

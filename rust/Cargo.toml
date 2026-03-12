@@ -14,6 +14,9 @@ keywords = ["trustmark", "cv", "watermark"]
 categories = ["multimedia::images"]
 repository = "https://github.com/adobe/trustmark"
 
+[lib]
+crate-type = ["lib", "cdylib"]
+
 [workspace]
 members = ["crates/*"]
 
@@ -28,6 +31,7 @@ harness = false
 [features]
 default = ["ort-runtime"]
 ort-runtime = ["dep:ort", "dep:ort-sys"]
+android = ["dep:jni"]
 
 [dependencies]
 image = "0.25.6"
@@ -36,6 +40,7 @@ ndarray = "0.16"
 ort = { version = "=2.0.0-rc.8", optional = true }
 ort-sys = { version = "=2.0.0-rc.8", default-features = false, optional = true }
 thiserror = "1"
+jni = { version = "0.21", optional = true }
 
 [dev-dependencies]
 criterion = "0.5"
