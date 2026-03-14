@@ -159,7 +159,7 @@ pub(super) fn apply_residual(input: DynamicImage, residual: DynamicImage) -> Dyn
                 let x = convert_from_0_1_to_neg1_1!(x);
                 let y = convert_from_0_1_to_neg1_1!(y);
 
-                convert_from_neg1_1_to_0_1!(f32::min(x + y, 1.0))
+                convert_from_neg1_1_to_0_1!((x + y).clamp(-1.0, 1.0))
             });
             target[3] = original[3];
         }

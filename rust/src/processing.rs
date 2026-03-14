@@ -63,7 +63,9 @@ pub fn prepare_encode(
 
     let encode_size = 256u32;
     let image_tensor = image_processing::image_to_tensor(encode_size, variant, &img)?;
-    let image_tensor_vec: Vec<f32> = image_tensor.into_raw_vec();
+    // iter() traverses in logical (C-contiguous) order [1,3,H,W], regardless of
+    // the physical memory layout which may be HWC-interleaved after axis ops.
+    let image_tensor_vec: Vec<f32> = image_tensor.iter().copied().collect();
 
     let bits = Bits::apply_error_correction_and_schema(watermark, version)?;
     let bits_tensor = bits.to_f32_vec();
@@ -159,7 +161,9 @@ pub fn prepare_decode(
     let decode_size = if variant == Variant::P { 224 } else { 256 };
 
     let image_tensor = image_processing::image_to_tensor(decode_size, variant, &img)?;
-    let image_tensor_vec: Vec<f32> = image_tensor.into_raw_vec();
+    // iter() traverses in logical (C-contiguous) order, matching the shape
+    // expected by the ONNX runtime on Android.
+    let image_tensor_vec: Vec<f32> = image_tensor.iter().copied().collect();
 
     Ok(DecoderInput {
         image_tensor: image_tensor_vec,

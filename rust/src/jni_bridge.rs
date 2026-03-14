@@ -72,7 +72,9 @@ pub extern "system" fn Java_com_trustmark_lib_TrustmarkBridge_prepareEncodeImage
     )
     .unwrap();
 
-    let data = tensor.into_raw_vec();
+    // iter() traverses in logical (C-contiguous) order [1,3,H,W], regardless of
+    // the physical memory layout which may be HWC-interleaved after axis ops.
+    let data: Vec<f32> = tensor.iter().copied().collect();
     let out = env.new_float_array(data.len() as i32).unwrap();
     env.set_float_array_region(&out, 0, &data).unwrap();
     out.into_raw()
@@ -180,7 +182,9 @@ pub extern "system" fn Java_com_trustmark_lib_TrustmarkBridge_prepareDecodeImage
     )
     .unwrap();
 
-    let data = tensor.into_raw_vec();
+    // iter() traverses in logical (C-contiguous) order, matching the shape
+    // expected by the ONNX runtime on Android.
+    let data: Vec<f32> = tensor.iter().copied().collect();
     let out = env.new_float_array(data.len() as i32).unwrap();
     env.set_float_array_region(&out, 0, &data).unwrap();
     out.into_raw()
